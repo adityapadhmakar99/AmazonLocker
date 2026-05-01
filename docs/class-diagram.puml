@@ -1,0 +1,286 @@
+@startuml AmazonLockerClassDiagram
+
+' Style settings
+skinparam classAttributeIconSize 0
+skinparam backgroundColor #F8F9FA
+skinparam classFontColor #2C3E50
+skinparam classBorderColor #3498DB
+skinparam classHeaderBackgroundColor #3498DB
+skinparam classHeaderFontColor #FFFFFF
+skinparam packageFontColor #2C3E50
+skinparam packageBorderColor #95A5A6
+skinparam packageHeaderBackgroundColor #ECF0F1
+
+' ==================== MODEL LAYER ====================
+package "Model Layer" {
+    class Size {
+        <<enumeration>>
+        SMALL
+        MEDIUM
+        LARGE
+    }
+    
+    class CompartmentStatus {
+        <<enumeration>>
+        AVAILABLE
+        OCCUPIED
+        OUT_OF_SERVICE
+        RESERVED
+    }
+    
+    class Compartment {
+        - id: String
+        - size: Size
+        - status: CompartmentStatus
+        --
+        + Compartment(size: Size)
+        + getId(): String
+        + getSize(): Size
+        + getStatus(): CompartmentStatus
+        + setStatus(status: CompartmentStatus): void
+        + isAvailable(): boolean
+        + markAvailable(): void
+        + markOccupied(): void
+        markOutOfService(): void
+        + markReserved(): void
+        + open(): void
+    }
+    
+    class AccessToken {
+        - code: String
+        - expiration: LocalDateTime
+        - compartment: Compartment
+        - used: boolean
+        --
+        + AccessToken(code: String, expiration: LocalDateTime, compartment: Compartment)
+        + getCode(): String
+        + getExpiration(): LocalDateTime
+        + getCompartment(): Compartment
+        + isExpired(): boolean
+        + isValid(): boolean
+        + isUsed(): boolean
+        + markUsed(): void
+    }
+    
+    class Reservation {
+        - id: String
+        - compartment: Compartment
+        - expiration: LocalDateTime
+        - confirmed: boolean
+        --
+        + Reservation(compartment: Compartment, expiration: LocalDateTime)
+        + getId(): String
+        + getCompartment(): Compartment
+        + getExpiration(): LocalDateTime
+        + isExpired(): boolean
+        + isValid(): boolean
+        + isConfirmed(): boolean
+        + markConfirmed(): void
+    }
+}
+
+' ==================== REPOSITORY LAYER ====================
+package "Repository Layer" {
+    interface CompartmentRepository {
+        + findAvailableCompartment(size: Size): Compartment
+        + findAvailableCompartmentWithFallback(requestedSize: Size): Compartment
+        + findById(compartmentId: String): Compartment
+        + findAll(): List<Compartment>
+        + updateStatus(compartmentId: String, status: CompartmentStatus): boolean
+        + getAvailableCountBySize(): Map<Size, Integer>
+        + getAvailableQueue(size: Size): Queue<Compartment>
+        + addToAvailableQueue(compartment: Compartment): void
+        + removeFromAvailableQueue(compartment: Compartment): void
+        + initialize(compartments: List<Compartment>): void
+    }
+    
+    interface AccessTokenRepository {
+        + save(accessToken: AccessToken): void
+        + findByCode(tokenCode: String): AccessToken
+        + removeByCode(tokenCode: String): boolean
+        + findAll(): List<AccessToken>
+        + findExpired(): List<AccessToken>
+        + getActiveTokenCount(): int
+        + existsByCode(tokenCode: String): boolean
+        + clearAll(): void
+    }
+    
+    interface ReservationRepository {
+        + save(reservation: Reservation): void
+        + findById(reservationId: String): Reservation
+        + removeById(reservationId: String): boolean
+        + findAll(): Map<String, Reservation>
+        + findExpired(): List<Reservation>
+        + getActiveReservationCount(): int
+        + existsById(reservationId: String): boolean
+        + clearAll(): void
+        + removeExpired(): int
+    }
+    
+    class InMemoryCompartmentRepository {
+        - compartments: List<Compartment>
+        - availableCompartmentsBySize: Map<Size, Queue<Compartment>>
+        --
+        + InMemoryCompartmentRepository()
+        + findAvailableCompartment(size: Size): Compartment
+        + findAvailableCompartmentWithFallback(requestedSize: Size): Compartment
+        + findById(compartmentId: String): Compartment
+        + findAll(): List<Compartment>
+        + updateStatus(compartmentId: String, status: CompartmentStatus): boolean
+        + getAvailableCountBySize(): Map<Size, Integer>
+        + getAvailableQueue(size: Size): Queue<Compartment>
+        + addToAvailableQueue(compartment: Compartment): void
+        + removeFromAvailableQueue(compartment: Compartment): void
+        + initialize(compartments: List<Compartment>): void
+        - updateAvailabilityIndexes(compartment: Compartment, oldStatus: CompartmentStatus): void
+    }
+    
+    class InMemoryAccessTokenRepository {
+        - accessTokenMapping: Map<String, AccessToken>
+        --
+        + InMemoryAccessTokenRepository()
+        + save(accessToken: AccessToken): void
+        + findByCode(tokenCode: String): AccessToken
+        + removeByCode(tokenCode: String): boolean
+        + findAll(): List<AccessToken>
+        + findExpired(): List<AccessToken>
+        + getActiveTokenCount(): int
+        + existsByCode(tokenCode: String): boolean
+        + clearAll(): void
+    }
+    
+    class InMemoryReservationRepository {
+        - reservationMapping: Map<String, Reservation>
+        --
+        + InMemoryReservationRepository()
+        + save(reservation: Reservation): void
+        + findById(reservationId: String): Reservation
+        + removeById(reservationId: String): boolean
+        + findAll(): Map<String, Reservation>
+        + findExpired(): List<Reservation>
+        + getActiveReservationCount(): int
+        + existsById(reservationId: String): boolean
+        + clearAll(): void
+        + removeExpired(): int
+    }
+}
+
+' ==================== SERVICE LAYER ====================
+package "Service Layer" {
+    class LockerService {
+        - compartmentRepository: CompartmentRepository
+        - accessTokenRepository: AccessTokenRepository
+        --
+        + LockerService(compartments: List<Compartment>)
+        + LockerService(compartmentRepository: CompartmentRepository, accessTokenRepository: AccessTokenRepository)
+        + depositPackage(size: Size): String
+        + pickup(tokenCode: String): void
+        + openExpiredCompartments(): void
+        + setCompartmentStatus(compartmentId: String, status: CompartmentStatus): boolean
+        + getAvailableCompartmentWithFallback(requestedSize: Size): Compartment
+        + getCompartmentStatus(): List<Compartment>
+        + getActiveTokenCount(): int
+        + getAvailableCompartmentCount(): Map<Size, Integer>
+        - generateAccessToken(compartment: Compartment): AccessToken
+        - clearDeposit(accessToken: AccessToken): void
+    }
+    
+    class ReservationService {
+        - lockerService: LockerService
+        - reservationRepository: ReservationRepository
+        - reservationExpirationMinutes: int
+        --
+        + ReservationService(lockerService: LockerService, reservationExpirationMinutes: int)
+        + ReservationService(lockerService: LockerService)
+        + reserveCompartment(size: Size): String
+        + confirmDeposit(reservationId: String): String
+        + cancelReservation(reservationId: String): boolean
+        + cleanupExpiredReservations(): int
+        + getActiveReservationCount(): int
+        + getAllReservations(): Map<String, Reservation>
+        + getReservation(reservationId: String): Reservation
+        + isValidReservation(reservationId: String): boolean
+        + getReservationExpirationMinutes(): int
+        - generateAccessToken(compartment: Compartment): String
+    }
+}
+
+' ==================== EXCEPTION LAYER ====================
+package "Exception Layer" {
+    class LockerException {
+        <<exception>>
+        + LockerException(message: String)
+        + LockerException(message: String, cause: Throwable)
+    }
+    
+    class NoAvailableCompartmentException {
+        <<exception>>
+        + NoAvailableCompartmentException(size: String)
+    }
+    
+    class InvalidTokenException {
+        <<exception>>
+        + InvalidTokenException()
+        + InvalidTokenException(message: String)
+    }
+    
+    class ExpiredTokenException {
+        <<exception>>
+        + ExpiredTokenException()
+    }
+}
+
+' ==================== PRESENTATION LAYER ====================
+package "Presentation Layer" {
+    class Main {
+        + main(args: String[]): void
+        - initializeCompartments(): List<Compartment>
+        - displayLockerStatus(locker: LockerService): void
+    }
+}
+
+' ==================== RELATIONSHIPS ====================
+
+' Model relationships
+Compartment "1" *-- "1" Size : contains >
+Compartment "1" *-- "1" CompartmentStatus : contains >
+AccessToken "1" *-- "1" Compartment : references >
+Reservation "1" *-- "1" Compartment : references >
+
+' Repository implementation relationships
+CompartmentRepository <|.. InMemoryCompartmentRepository
+AccessTokenRepository <|.. InMemoryAccessTokenRepository
+ReservationRepository <|.. InMemoryReservationRepository
+
+' Service dependencies
+LockerService "1" o-- "1" CompartmentRepository : uses >
+LockerService "1" o-- "1" AccessTokenRepository : uses >
+ReservationService "1" o-- "1" LockerService : uses >
+ReservationService "1" o-- "1" ReservationRepository : uses >
+
+' Repository to model dependencies
+InMemoryCompartmentRepository "1" *-- "*" Compartment : manages >
+InMemoryAccessTokenRepository "1" *-- "*" AccessToken : manages >
+InMemoryReservationRepository "1" *-- "*" Reservation : manages >
+
+' Exception hierarchy
+LockerException <|-- NoAvailableCompartmentException
+LockerException <|-- InvalidTokenException
+LockerException <|-- ExpiredTokenException
+
+' Service throws exceptions
+LockerService ..> NoAvailableCompartmentException : throws >
+LockerService ..> InvalidTokenException : throws >
+LockerService ..> ExpiredTokenException : throws >
+ReservationService ..> NoAvailableCompartmentException : throws >
+ReservationService ..> InvalidTokenException : throws >
+
+' Presentation dependencies
+Main "1" o-- "1" LockerService : uses >
+Main "1" o-- "1" ReservationService : uses >
+
+' Service creates model objects
+LockerService "1" *-- "1" AccessToken : creates >
+ReservationService "1" *-- "1" Reservation : creates >
+
+@enduml
